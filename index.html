@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard portfela akcji</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --muted:#5b6675; --line:#e2e6ec; --blue:#1f6feb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); line-height:1.5; }
+  main { max-width:980px; margin:0 auto; padding:28px 18px 60px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:18px; }
+  h2 { font-size:16px; margin:0 0 12px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:999px; padding:4px 6px 4px 10px; font-size:13px; background:#fafbfc; }
+  .chip input[type=number] { width:64px; padding:3px 6px; font-size:13px; border:1px solid #c9d0da; border-radius:6px; text-align:right; }
+  .chip button { border:0; background:none; cursor:pointer; font-size:16px; line-height:1; color:var(--muted); padding:0 4px; }
+  .chip button:hover { color:#b42318; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .search { position:relative; flex:1 1 320px; }
+  input[type=text], input[type=password], select { width:100%; padding:9px 12px; border:1px solid #c9d0da; border-radius:8px; font-size:14px; font-family:inherit; background:#fff; }
+  select { width:auto; }
+  input:focus, select:focus { outline:2px solid #9ec5ff; border-color:var(--blue); }
+  .dropdown { position:absolute; left:0; right:0; top:100%; margin-top:4px; background:#fff; border:1px solid #c9d0da; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); max-height:300px; overflow:auto; z-index:10; display:none; }
+  .dropdown div { padding:8px 12px; cursor:pointer; font-size:14px; display:flex; gap:10px; }
+  .dropdown div b { min-width:62px; }
+  .dropdown div span { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dropdown div.act, .dropdown div:hover { background:#eef4ff; }
+  .dropdown div.off { opacity:.45; cursor:default; }
+  #status { font-size:13px; margin-top:10px; min-height:18px; color:var(--muted); }
+  #status.err { color:#b42318; }
+  canvas { width:100%; height:340px; display:block; }
+  .tablewrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { padding:9px 8px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+  .best { font-weight:700; }
+  dl { margin:0; display:grid; grid-template-columns:200px 1fr; gap:8px 16px; font-size:14px; }
+  dt { font-weight:600; }
+  dd { margin:0; color:var(--muted); }
+  .note { font-size:12.5px; color:var(--muted); }
+  a { color:var(--blue); }
+  details summary { cursor:pointer; font-weight:600; font-size:14px; }
+  @media (max-width:640px){ dl{grid-template-columns:1fr;} dt{margin-top:6px;} }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dashboard portfela akcji</h1>
+  <p class="sub">Złóż własny portfel ze spółek S&amp;P 500 i porównaj go z indeksem. <span id="range"></span></p>
+
+  <div class="card">
+    <h2>Skład portfela i wagi</h2>
+    <div class="row">
+      <div class="search">
+        <input type="text" id="q" placeholder="Szukaj spółki: nazwa lub ticker (np. Nvidia, TSLA, Coca-Cola)…" autocomplete="off">
+        <div class="dropdown" id="dd"></div>
+      </div>
+      <label class="note">Okres:
+        <select id="period">
+          <option value="1">1 rok</option>
+          <option value="3">3 lata</option>
+          <option value="5" selected>5 lat</option>
+        </select>
+      </label>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="row note" style="margin-top:12px">
+      <button id="equalw" style="padding:6px 12px;border-radius:8px;border:1px solid #c9d0da;background:#fff;cursor:pointer;font-size:13px">Ustaw równe wagi</button>
+      <span id="wsum"></span>
+    </div>
+    <div id="status"></div>
+    <p class="note" style="margin:10px 0 0">Wpisz, ile % portfela ma stanowić każda spółka. Jeśli suma nie wynosi 100%, wagi zostaną automatycznie przeliczone proporcjonalnie. Portfel jest co miesiąc wyrównywany do tych wag. Maks. 15 spółek.</p>
+  </div>
+
+  <div class="card">
+    <details id="keybox">
+      <summary>Klucz API Alpha Vantage (potrzebny tylko dla spółek innych niż AAPL, MSFT, JNJ)</summary>
+      <p class="note">Dla AAPL, MSFT, JNJ i indeksu dane są wbudowane. Dla pozostałych spółek strona pobiera ceny z Alpha Vantage.
+        Darmowy klucz zdobędziesz tu: <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener">alphavantage.co/support/#api-key</a>
+        (limit: 25 zapytań dziennie, czyli ok. 25 nowych spółek dziennie; pobrane spółki są zapamiętywane w przeglądarce).
+        Klucz zostaje tylko w Twojej przeglądarce.</p>
+      <div class="row">
+        <div class="search"><input type="password" id="key" placeholder="Wklej klucz API…" autocomplete="off"></div>
+        <button id="savekey" style="padding:9px 14px;border-radius:8px;border:1px solid #c9d0da;background:#fff;cursor:pointer">Zapisz</button>
+        <button id="clearcache" style="padding:9px 14px;border-radius:8px;border:1px solid #c9d0da;background:#fff;cursor:pointer">Wyczyść zapamiętane dane</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2 id="charttitle">Wzrost 100 USD zainwestowanych na początku okresu</h2>
+    <canvas id="chart"></canvas>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h2 style="margin:0">Wyniki i ryzyko</h2>
+      <button id="xlsx" style="padding:8px 14px;border-radius:8px;border:1px solid var(--blue);background:var(--blue);color:#fff;cursor:pointer;font-size:14px">Pobierz jako Excel (.xlsx)</button>
+    </div>
+    <div class="tablewrap"><table id="stats"></table></div>
+    <p class="note" style="margin:10px 0 0">Pogrubiona wartość = najlepsza w kolumnie (dla zmienności i spadku: najniższa).</p>
+  </div>
+
+  <div class="card">
+    <h2>Co oznaczają te liczby?</h2>
+    <dl>
+      <dt>Zwrot całkowity</dt><dd>O ile procent wzrosła wartość inwestycji od początku do końca okresu.</dd>
+      <dt>Zwrot roczny (CAGR)</dt><dd>Średnie roczne tempo wzrostu, tak jakby inwestycja rosła co rok o tyle samo. Pozwala porównywać okresy o różnej długości.</dd>
+      <dt>Zmienność roczna</dt><dd>Jak mocno cena „skacze” w górę i w dół. Wyższa zmienność = większe ryzyko i większe huśtawki.</dd>
+      <dt>Maks. spadek (drawdown)</dt><dd>Największy spadek od szczytu do dołka w całym okresie. Pokazuje, ile mógłbyś „zobaczyć na minusie” w najgorszym momencie.</dd>
+      <dt>Wskaźnik Sharpe’a</dt><dd>Zwrot na jednostkę ryzyka (tu uproszczony: stopa wolna od ryzyka = 0). Im wyższy, tym lepiej opłacało się to ryzyko.</dd>
+    </dl>
+  </div>
+
+  <p class="note">Dane: Alpha Vantage, miesięczne ceny skorygowane o dywidendy i splity. Lista spółek S&amp;P 500 jest przybliżona i może się różnić od aktualnego składu indeksu; każdy inny ticker możesz dodać ręcznie. Wyniki z przeszłości nie gwarantują przyszłych. Projekt edukacyjny, nie jest poradą inwestycyjną.</p>
+</main>
+
+<script>
+/* ---------- Dane wbudowane (adjusted close, 2021-12 … 2026-11) ---------- */
+const START = [2021, 12];
+const BUILTIN_P = {
+  AAPL: [173.3309,170.6075,161.3838,170.6591,154.0829,145.6849,133.8219,159.0652,154.1014,135.4586,150.2983,145.3348,127.5644,
+         141.6629,144.9465,162.1442,166.8444,174.5302,190.9937,193.4356,185.2370,168.8105,168.3767,187.5290,190.0761,
+         182.0497,178.6730,169.5095,168.3728,190.3004,208.4841,219.8279,226.9383,230.9023,223.8761,235.4523,248.4388,
+         234.1329,240.1901,220.6146,211.0503,199.7258,204.0217,206.4082,231.1049,253.4946,269.1644,277.8745,270.9090,
+         258.5723,263.5051,253.1416,270.6567,311.5499,288.8870,308.4050,316.6091,332.7668,344.3680,354.0000],
+  MSFT: [322.7022,298.3882,287.2853,296.4387,266.8343,262.0397,247.5435,270.5890,252.5521,224.9565,224.2128,247.1312,232.2921,
+         240.0313,242.2008,279.9554,298.3666,319.5756,331.3995,326.9035,319.6395,307.9270,329.7331,370.2719,367.4673,
+         388.5163,404.9505,411.8818,381.1512,407.1296,438.3364,410.2876,409.8296,422.7590,399.2287,416.8753,414.9457,
+         408.6059,391.5964,370.2898,389.8899,454.9372,491.5508,527.2156,501.5457,512.6913,512.5528,487.9410,479.6204,
+         426.7315,390.3815,367.9471,405.3312,448.5080,371.5850,462.9323,506.2943,511.8933,520.8856,487.2000],
+  JNJ:  [149.0759,150.1390,144.3421,155.4461,158.2790,158.4550,156.6721,154.0331,143.3604,145.1553,154.5830,159.1795,157.9723,
+         146.1411,138.0210,139.5879,147.4229,140.7013,150.1927,152.0165,147.7584,142.3390,135.5670,142.4648,144.3808,
+         146.3705,149.7850,146.8242,134.2013,137.2478,136.7705,147.7095,156.3860,152.8031,150.7288,147.3287,137.4535,
+         144.6104,158.0975,158.8831,149.7528,149.9604,147.5836,159.1681,172.4385,180.4682,183.8260,202.6608,202.6902,
+         222.5724,244.6007,240.6722,226.3071,223.1483,251.5111,253.8680,264.5676,263.4630,271.8822,270.9600],
+  SPY:  [445.7391,422.2302,409.7672,425.1563,387.8407,388.7162,356.6591,389.5029,373.6104,339.0827,366.6418,387.0240,364.7408,
+         387.6783,377.9311,391.9617,398.2233,400.0616,425.9912,439.9353,432.7855,412.2744,403.3245,440.1657,460.2647,
+         467.5951,491.9975,508.0975,487.6112,512.2744,530.3499,536.7719,549.3139,560.8546,555.8497,588.9970,574.8023,
+         590.2394,582.7464,550.2753,545.5043,579.7864,609.5838,623.6235,636.4199,659.0806,674.7914,676.1072,676.6288,
+         686.6009,680.6673,647.0818,715.0595,752.6900,744.9227,745.1821,765.1526,762.6300,755.7200,732.9200]
+};
+const monthKey = i => { const m = (START[1]-1+i)%12+1, y = START[0]+Math.floor((START[1]-1+i)/12); return y+"-"+String(m).padStart(2,"0"); };
+const DATA = {};           // ticker -> { m:[YYYY-MM…], p:[ceny…] }
+Object.keys(BUILTIN_P).forEach(t => DATA[t] = { m: BUILTIN_P[t].map((_, i) => monthKey(i)), p: BUILTIN_P[t] });
+
+/* ---------- Lista S&P 500 (przybliżona) ---------- */
+const SP500_RAW = `MMM|3M;AOS|A. O. Smith;ABT|Abbott Laboratories;ABBV|AbbVie;ACN|Accenture;ADBE|Adobe;AMD|Advanced Micro Devices;AES|AES;AFL|Aflac;A|Agilent Technologies;APD|Air Products;ABNB|Airbnb;AKAM|Akamai;ALB|Albemarle;ARE|Alexandria Real Estate;ALGN|Align Technology;ALLE|Allegion;LNT|Alliant Energy;ALL|Allstate;GOOGL|Alphabet (A)|;GOOG|Alphabet (C);MO|Altria;AMZN|Amazon;AMCR|Amcor;AEE|Ameren;AEP|American Electric Power;AXP|American Express;AIG|AIG;AMT|American Tower;AWK|American Water Works;AMP|Ameriprise;AME|Ametek;AMGN|Amgen;APH|Amphenol;ADI|Analog Devices;AON|Aon;APA|APA Corp;APO|Apollo Global;AAPL|Apple;AMAT|Applied Materials;APP|AppLovin;APTV|Aptiv;ACGL|Arch Capital;ADM|Archer-Daniels-Midland;ARES|Ares Management;ANET|Arista Networks;AJG|Arthur J. Gallagher;AIZ|Assurant;T|AT&T;ATO|Atmos Energy;ADSK|Autodesk;ADP|ADP;AZO|AutoZone;AVB|AvalonBay;AVY|Avery Dennison;AXON|Axon Enterprise;BKR|Baker Hughes;BALL|Ball;BAC|Bank of America;BAX|Baxter;BDX|Becton Dickinson;BRK-B|Berkshire Hathaway (B);BBY|Best Buy;TECH|Bio-Techne;BIIB|Biogen;BLK|BlackRock;BX|Blackstone;XYZ|Block;BK|BNY;BA|Boeing;BKNG|Booking Holdings;BSX|Boston Scientific;BMY|Bristol-Myers Squibb;AVGO|Broadcom;BR|Broadridge;BRO|Brown & Brown;BF-B|Brown-Forman;BLDR|Builders FirstSource;BG|Bunge;BXP|BXP;CHRW|C.H. Robinson;CDNS|Cadence Design;CZR|Caesars Entertainment;CPT|Camden Property;CPB|Campbell's;COF|Capital One;CAH|Cardinal Health;KMX|CarMax;CCL|Carnival;CARR|Carrier;CAT|Caterpillar;CBOE|Cboe Global Markets;CBRE|CBRE Group;CDW|CDW;COR|Cencora;CNC|Centene;CNP|CenterPoint Energy;CF|CF Industries;CRL|Charles River Labs;SCHW|Charles Schwab;CHTR|Charter Communications;CVX|Chevron;CMG|Chipotle;CB|Chubb;CHD|Church & Dwight;CI|Cigna;CINF|Cincinnati Financial;CTAS|Cintas;CSCO|Cisco;C|Citigroup;CFG|Citizens Financial;CLX|Clorox;CME|CME Group;CMS|CMS Energy;KO|Coca-Cola;CTSH|Cognizant;COIN|Coinbase;CL|Colgate-Palmolive;CMCSA|Comcast;CAG|Conagra Brands;COP|ConocoPhillips;ED|Consolidated Edison;STZ|Constellation Brands;CEG|Constellation Energy;COO|Cooper Companies;CPRT|Copart;GLW|Corning;CPAY|Corpay;CTVA|Corteva;CSGP|CoStar Group;COST|Costco;CTRA|Coterra Energy;CRH|CRH;CRWD|CrowdStrike;CCI|Crown Castle;CSX|CSX;CMI|Cummins;CVS|CVS Health;DHR|Danaher;DRI|Darden Restaurants;DDOG|Datadog;DVA|DaVita;DAY|Dayforce;DECK|Deckers Outdoor;DE|Deere & Company;DELL|Dell Technologies;DAL|Delta Air Lines;DVN|Devon Energy;DXCM|Dexcom;FANG|Diamondback Energy;DLR|Digital Realty;DG|Dollar General;DLTR|Dollar Tree;D|Dominion Energy;DPZ|Domino's;DASH|DoorDash;DOV|Dover;DOW|Dow;DHI|D.R. Horton;DTE|DTE Energy;DUK|Duke Energy;DD|DuPont;EMN|Eastman Chemical;ETN|Eaton;EBAY|eBay;ECL|Ecolab;EIX|Edison International;EW|Edwards Lifesciences;EA|Electronic Arts;ELV|Elevance Health;EME|EMCOR;EMR|Emerson Electric;ENPH|Enphase Energy;ETR|Entergy;EOG|EOG Resources;EPAM|EPAM Systems;EQT|EQT;EFX|Equifax;EQIX|Equinix;EQR|Equity Residential;ERIE|Erie Indemnity;ESS|Essex Property Trust;EL|Estée Lauder;EG|Everest Group;EVRG|Evergy;ES|Eversource;EXC|Exelon;EXE|Expand Energy;EXPE|Expedia;EXPD|Expeditors;EXR|Extra Space Storage;XOM|ExxonMobil;FFIV|F5;FDS|FactSet;FICO|Fair Isaac;FAST|Fastenal;FRT|Federal Realty;FDX|FedEx;FIS|Fidelity National Information;FITB|Fifth Third;FSLR|First Solar;FE|FirstEnergy;FI|Fiserv;F|Ford;FTNT|Fortinet;FTV|Fortive;FOXA|Fox Corp (A);FOX|Fox Corp (B);BEN|Franklin Resources;FCX|Freeport-McMoRan;GRMN|Garmin;IT|Gartner;GE|GE Aerospace;GEHC|GE HealthCare;GEV|GE Vernova;GEN|Gen Digital;GNRC|Generac;GD|General Dynamics;GIS|General Mills;GM|General Motors;GPC|Genuine Parts;GILD|Gilead Sciences;GPN|Global Payments;GL|Globe Life;GDDY|GoDaddy;GS|Goldman Sachs;HAL|Halliburton;HIG|Hartford;HAS|Hasbro;HCA|HCA Healthcare;DOC|Healthpeak;HSIC|Henry Schein;HSY|Hershey;HPE|Hewlett Packard Enterprise;HLT|Hilton;HOLX|Hologic;HD|Home Depot;HON|Honeywell;HRL|Hormel;HST|Host Hotels;HWM|Howmet Aerospace;HPQ|HP;HUBB|Hubbell;HUM|Humana;HBAN|Huntington Bancshares;HII|Huntington Ingalls;IBM|IBM;IEX|IDEX;IDXX|IDEXX Laboratories;ITW|Illinois Tool Works;INCY|Incyte;IR|Ingersoll Rand;PODD|Insulet;INTC|Intel;IBKR|Interactive Brokers;ICE|Intercontinental Exchange;IFF|International Flavors & Fragrances;IP|International Paper;IPG|Interpublic;INTU|Intuit;ISRG|Intuitive Surgical;IVZ|Invesco;INVH|Invitation Homes;IQV|IQVIA;IRM|Iron Mountain;JBHT|J.B. Hunt;JBL|Jabil;JKHY|Jack Henry;J|Jacobs;JNJ|Johnson & Johnson;JCI|Johnson Controls;JPM|JPMorgan Chase;K|Kellanova;KVUE|Kenvue;KDP|Keurig Dr Pepper;KEY|KeyCorp;KEYS|Keysight;KMB|Kimberly-Clark;KIM|Kimco Realty;KMI|Kinder Morgan;KKR|KKR;KLAC|KLA;KHC|Kraft Heinz;KR|Kroger;LHX|L3Harris;LH|Labcorp;LRCX|Lam Research;LW|Lamb Weston;LVS|Las Vegas Sands;LDOS|Leidos;LEN|Lennar;LII|Lennox;LLY|Eli Lilly;LIN|Linde;LYV|Live Nation;LKQ|LKQ;LMT|Lockheed Martin;L|Loews;LOW|Lowe's;LULU|Lululemon;LYB|LyondellBasell;MTB|M&T Bank;MPC|Marathon Petroleum;MKTX|MarketAxess;MAR|Marriott;MMC|Marsh McLennan;MLM|Martin Marietta;MAS|Masco;MA|Mastercard;MTCH|Match Group;MKC|McCormick;MCD|McDonald's;MCK|McKesson;MDT|Medtronic;MRK|Merck;META|Meta Platforms;MET|MetLife;MTD|Mettler Toledo;MGM|MGM Resorts;MCHP|Microchip Technology;MU|Micron;MSFT|Microsoft;MAA|Mid-America Apartment;MRNA|Moderna;MHK|Mohawk Industries;MOH|Molina Healthcare;TAP|Molson Coors;MDLZ|Mondelez;MPWR|Monolithic Power;MNST|Monster Beverage;MCO|Moody's;MS|Morgan Stanley;MOS|Mosaic;MSI|Motorola Solutions;MSCI|MSCI;NDAQ|Nasdaq;NTAP|NetApp;NFLX|Netflix;NEM|Newmont;NWSA|News Corp (A);NWS|News Corp (B);NEE|NextEra Energy;NKE|Nike;NI|NiSource;NDSN|Nordson;NSC|Norfolk Southern;NTRS|Northern Trust;NOC|Northrop Grumman;NCLH|Norwegian Cruise Line;NRG|NRG Energy;NUE|Nucor;NVDA|Nvidia;NVR|NVR;NXPI|NXP Semiconductors;ORLY|O'Reilly Automotive;OXY|Occidental Petroleum;ODFL|Old Dominion Freight Line;OMC|Omnicom;ON|ON Semiconductor;OKE|ONEOK;ORCL|Oracle;OTIS|Otis Worldwide;PCAR|Paccar;PKG|Packaging Corporation of America;PLTR|Palantir;PANW|Palo Alto Networks;PH|Parker Hannifin;PAYX|Paychex;PAYC|Paycom;PYPL|PayPal;PNR|Pentair;PEP|PepsiCo;PFE|Pfizer;PCG|PG&E;PM|Philip Morris International;PSX|Phillips 66;PNW|Pinnacle West;PNC|PNC Financial;POOL|Pool Corporation;PPG|PPG Industries;PPL|PPL;PFG|Principal Financial;PG|Procter & Gamble;PGR|Progressive;PLD|Prologis;PRU|Prudential Financial;PEG|PSEG;PTC|PTC;PSA|Public Storage;PHM|PulteGroup;PWR|Quanta Services;QCOM|Qualcomm;DGX|Quest Diagnostics;RL|Ralph Lauren;RJF|Raymond James;RTX|RTX;O|Realty Income;REG|Regency Centers;REGN|Regeneron;RF|Regions Financial;RSG|Republic Services;RMD|ResMed;RVTY|Revvity;HOOD|Robinhood;ROK|Rockwell Automation;ROL|Rollins;ROP|Roper Technologies;ROST|Ross Stores;RCL|Royal Caribbean;SPGI|S&P Global;CRM|Salesforce;SBAC|SBA Communications;SLB|Schlumberger;STX|Seagate;SRE|Sempra;NOW|ServiceNow;SHW|Sherwin-Williams;SPG|Simon Property Group;SWKS|Skyworks;SJM|J.M. Smucker;SW|Smurfit Westrock;SNA|Snap-on;SOLV|Solventum;SO|Southern Company;LUV|Southwest Airlines;SWK|Stanley Black & Decker;SBUX|Starbucks;STT|State Street;STLD|Steel Dynamics;STE|Steris;SYK|Stryker;SMCI|Super Micro Computer;SYF|Synchrony;SNPS|Synopsys;SYY|Sysco;TMUS|T-Mobile US;TROW|T. Rowe Price;TTWO|Take-Two;TPR|Tapestry;TRGP|Targa Resources;TGT|Target;TEL|TE Connectivity;TDY|Teledyne;TER|Teradyne;TSLA|Tesla;TXN|Texas Instruments;TPL|Texas Pacific Land;TXT|Textron;TMO|Thermo Fisher Scientific;TJX|TJX Companies;TKO|TKO Group;TTD|Trade Desk;TSCO|Tractor Supply;TT|Trane Technologies;TDG|TransDigm;TRV|Travelers;TRMB|Trimble;TFC|Truist;TYL|Tyler Technologies;TSN|Tyson Foods;USB|U.S. Bancorp;UBER|Uber;UDR|UDR;ULTA|Ulta Beauty;UNP|Union Pacific;UAL|United Airlines;UPS|UPS;URI|United Rentals;UNH|UnitedHealth;UHS|Universal Health Services;VLO|Valero;VTR|Ventas;VLTO|Veralto;VRSN|VeriSign;VRSK|Verisk;VZ|Verizon;VRTX|Vertex Pharmaceuticals;VTRS|Viatris;VICI|VICI Properties;V|Visa;VST|Vistra;VMC|Vulcan Materials;WRB|W. R. Berkley;GWW|W. W. Grainger;WAB|Wabtec;WMT|Walmart;DIS|Walt Disney;WBD|Warner Bros. Discovery;WM|Waste Management;WAT|Waters;WEC|WEC Energy;WFC|Wells Fargo;WELL|Welltower;WST|West Pharmaceutical;WDC|Western Digital;WY|Weyerhaeuser;WSM|Williams-Sonoma;WMB|Williams Companies;WTW|Willis Towers Watson;WDAY|Workday;WYNN|Wynn Resorts;XEL|Xcel Energy;XYL|Xylem;YUM|Yum! Brands;ZBRA|Zebra Technologies;ZBH|Zimmer Biomet;ZTS|Zoetis`;
+const SP500 = SP500_RAW.split(";").map(s => { const [t, n] = s.split("|"); return { t: t.trim(), n: (n || "").trim() }; }).filter(x => x.t);
+const NAME = Object.fromEntries(SP500.map(x => [x.t, x.n]));
+NAME.SPY = "S&P 500 (SPY)";
+// popularne spółki spoza S&P 500 (nazwy dla własnych tickerów; pozostałe nazwy strona pobiera sama)
+Object.entries({ NBIS:"Nebius Group", SOFI:"SoFi Technologies", RKLB:"Rocket Lab", IONQ:"IonQ", RDDT:"Reddit", ARM:"Arm Holdings", ASML:"ASML Holding",
+  TSM:"Taiwan Semiconductor (TSMC)", SHOP:"Shopify", SPOT:"Spotify", BABA:"Alibaba", NIO:"NIO", RIVN:"Rivian", LCID:"Lucid Group", SNOW:"Snowflake",
+  NET:"Cloudflare", SPY:"S&P 500 (SPY)", QQQ:"Invesco QQQ (Nasdaq-100)", VOO:"Vanguard S&P 500 ETF", CRWV:"CoreWeave", HIMS:"Hims & Hers Health" })
+  .forEach(([t, n]) => { if (!NAME[t]) NAME[t] = n; });
+
+/* ---------- Stan ---------- */
+const MAX_STOCKS = 15;
+let picked = ["AAPL", "MSFT", "JNJ"];
+const weights = { AAPL: 100 / 3, MSFT: 100 / 3, JNJ: 100 / 3 };   // wagi w % (mogą nie sumować się do 100)
+const fmtW = w => String(Math.round(w * 10) / 10);
+function equalWeights() { picked.forEach(t => weights[t] = 100 / picked.length); }
+function weightSum() { return picked.reduce((s, t) => s + (weights[t] || 0), 0); }
+function normWeights() { const s = weightSum(); return picked.map(t => s > 0 ? (weights[t] || 0) / s : 1 / picked.length); }
+const COLORS = { PORT: "#1f6feb", SPY: "#6b7280" };
+const colorOf = t => COLORS[t] || (COLORS[t] = "hsl(" + ((Object.keys(COLORS).length * 53) % 360) + ",62%,42%)");
+const label = t => t === "PORT" ? "Twój portfel" : t === "SPY" ? "S&P 500 (SPY)" : t + (NAME[t] ? " – " + NAME[t] : "");
+const short = t => t === "PORT" ? "Portfel" : t === "SPY" ? "S&P 500" : t;
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+function setStatus(msg, isErr) { const s = $("status"); s.textContent = msg || ""; s.className = isErr ? "err" : ""; }
+
+/* ---------- Klucz API i pamięć podręczna ---------- */
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+                del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
+let apiKey = store.get("av_key") || "";
+$("key").value = apiKey;
+$("savekey").onclick = () => { apiKey = $("key").value.trim(); store.set("av_key", apiKey); setStatus(apiKey ? "Klucz zapisany w tej przeglądarce." : "Klucz usunięty."); };
+$("clearcache").onclick = () => {
+  try { Object.keys(localStorage).filter(k => k.startsWith("av_data_")).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  /* (brak dostępu do pamięci przeglądarki nie przeszkadza) */
+  Object.keys(DATA).forEach(t => { if (!BUILTIN_P[t]) delete DATA[t]; });
+  picked = picked.filter(t => BUILTIN_P[t]); if (!picked.length) picked = ["AAPL"];
+  Object.keys(weights).forEach(t => { if (!picked.includes(t)) delete weights[t]; }); equalWeights();
+  setStatus("Wyczyszczono zapamiętane dane."); renderChips(); render();
+};
+try { // wczytaj zapamiętane dane (jeśli przeglądarka na to pozwala)
+  Object.keys(localStorage).forEach(k => {
+    if (k.startsWith("av_data_")) { try { const t = k.slice(8); DATA[t] = JSON.parse(localStorage.getItem(k)); if (DATA[t].name && !NAME[t]) NAME[t] = DATA[t].name; } catch (e) {} }
+  });
+} catch (e) {}
+
+let lastCall = 0;
+async function fetchTicker(t) {
+  if (!apiKey) { $("keybox").open = true; throw new Error("Aby dodać " + t + ", wklej darmowy klucz Alpha Vantage (sekcja poniżej)."); }
+  const wait = 1300 - (Date.now() - lastCall); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  lastCall = Date.now();
+  const url = "https://www.alphavantage.co/query?function=TIME_SERIES_MONTHLY_ADJUSTED&symbol=" + encodeURIComponent(t) + "&apikey=" + encodeURIComponent(apiKey);
+  let j; try { j = await (await fetch(url)).json(); } catch (e) { throw new Error("Brak połączenia z Alpha Vantage (sprawdź internet)."); }
+  const ts = j["Monthly Adjusted Time Series"];
+  if (!ts) {
+    const msg = j["Error Message"] ? "Nie znaleziono tickera " + t + "." : (j["Note"] || j["Information"] || "Alpha Vantage nie zwróciło danych dla " + t + ".");
+    throw new Error(msg);
+  }
+  const now = new Date(), cur = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+  const m = [], p = [];
+  Object.keys(ts).sort().forEach(d => { const k = d.slice(0, 7); if (k >= cur) return; m.push(k); p.push(parseFloat(ts[d]["5. adjusted close"])); });
+  if (m.length < 14) throw new Error("Za krótka historia dla " + t + ".");
+  const out = { m, p };
+  if (!NAME[t]) {                       // nazwa spółki (dodatkowe zapytanie; jeśli się nie uda, zostaje sam ticker)
+    try {
+      await new Promise(r => setTimeout(r, 1300)); lastCall = Date.now();
+      const s = await (await fetch("https://www.alphavantage.co/query?function=SYMBOL_SEARCH&keywords=" + encodeURIComponent(t) + "&apikey=" + encodeURIComponent(apiKey))).json();
+      const hit = (s.bestMatches || []).find(x => x["1. symbol"] === t);
+      if (hit) out.name = hit["2. name"];
+    } catch (e) { /* bez nazwy */ }
+  }
+  return out;
+}
+
+async function addTicker(t) {
+  t = t.toUpperCase().replace(".", "-");
+  if (picked.includes(t)) { setStatus(t + " jest już w portfelu."); return; }
+  if (picked.length >= MAX_STOCKS) { setStatus("Maksymalnie " + MAX_STOCKS + " spółek.", true); return; }
+  if (!DATA[t]) {
+    setStatus("Pobieram dane dla " + t + "…");
+    try { DATA[t] = await fetchTicker(t); if (DATA[t].name) NAME[t] = DATA[t].name; store.set("av_data_" + t, JSON.stringify(DATA[t])); }
+    catch (e) { setStatus(e.message, true); return; }
+  }
+  // nowa spółka dostaje wagę równą 1/n, pozostałe są proporcjonalnie zmniejszone (suma nadal 100%)
+  const n = picked.length + 1, total = weightSum() || 100;
+  picked.forEach(x => weights[x] = (weights[x] || 0) / total * 100 * (1 - 1 / n));
+  weights[t] = 100 / n;
+  picked.push(t); setStatus(""); renderChips(); render();
+}
+function removeTicker(t) {
+  if (picked.length <= 1) { setStatus("W portfelu musi zostać co najmniej jedna spółka.", true); return; }
+  picked = picked.filter(x => x !== t); delete weights[t];
+  const s = weightSum(); if (s > 0) picked.forEach(x => weights[x] = weights[x] / s * 100); else equalWeights();
+  setStatus(""); renderChips(); render();
+}
+
+function updateWsum() {
+  const s = weightSum(), ok = Math.abs(s - 100) < 0.05;
+  $("wsum").textContent = "Suma wag: " + fmtW(s) + "%" + (ok ? "" : s > 0 ? " – zostanie przeliczona do 100%" : " – ustaw przynajmniej jedną wagę większą od 0");
+}
+function renderChips() {
+  $("chips").innerHTML = picked.map(t => `<span class="chip"><span class="dot" style="background:${colorOf(t)}"></span>${esc(t)}${NAME[t] ? " <span class='note'>" + esc(NAME[t]) + "</span>" : ""}<input type="number" min="0" max="100" step="1" value="${fmtW(weights[t])}" data-w="${esc(t)}" aria-label="Waga ${esc(t)} w procentach">%<button data-t="${esc(t)}" title="Usuń">×</button></span>`).join("");
+  $("chips").querySelectorAll("button").forEach(b => b.onclick = () => removeTicker(b.dataset.t));
+  $("chips").querySelectorAll("input[data-w]").forEach(i => i.oninput = () => {
+    const v = parseFloat(i.value); weights[i.dataset.w] = isFinite(v) && v > 0 ? Math.min(v, 100) : 0; updateWsum(); render();
+  });
+  updateWsum();
+}
+$("equalw").onclick = () => { equalWeights(); renderChips(); render(); };
+
+/* ---------- Wyszukiwarka ---------- */
+const q = $("q"), dd = $("dd");
+let matches = [], act = 0;
+function search() {
+  const s = q.value.trim().toLowerCase();
+  if (!s) { dd.style.display = "none"; matches = []; return; }
+  const score = x => { const t = x.t.toLowerCase(), n = x.n.toLowerCase();
+    return t === s ? 0 : t.startsWith(s) ? 1 : n.startsWith(s) ? 2 : n.split(/[\s-]/).some(w => w.startsWith(s)) ? 3 : (t.includes(s) || n.includes(s)) ? 4 : 9; };
+  matches = SP500.map(x => ({ x, sc: score(x) })).filter(o => o.sc < 9).sort((a, b) => a.sc - b.sc || a.x.t.localeCompare(b.x.t)).slice(0, 8).map(o => o.x);
+  const raw = q.value.trim().toUpperCase().replace(".", "-");
+  if (!matches.length && /^[A-Z][A-Z0-9-]{0,5}$/.test(raw)) matches.push({ t: raw, n: "dodaj własny ticker (spoza listy)" });
+  act = 0; drawDD();
+}
+function drawDD() {
+  if (!matches.length) { dd.innerHTML = "<div class='off'><span>Brak wyników</span></div>"; dd.style.display = "block"; return; }
+  dd.innerHTML = matches.map((m, i) => `<div data-i="${i}" class="${i === act ? "act" : ""} ${picked.includes(m.t) ? "off" : ""}"><b>${esc(m.t)}</b><span>${esc(m.n)}${picked.includes(m.t) ? " (w portfelu)" : ""}</span></div>`).join("");
+  dd.style.display = "block";
+  dd.querySelectorAll("div[data-i]").forEach(d => d.onmousedown = e => { e.preventDefault(); choose(+d.dataset.i); });
+}
+function choose(i) { const m = matches[i]; if (!m) return; q.value = ""; dd.style.display = "none"; addTicker(m.t); }
+q.addEventListener("input", search);
+q.addEventListener("focus", search);
+q.addEventListener("blur", () => setTimeout(() => dd.style.display = "none", 120));
+q.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") { act = Math.min(matches.length - 1, act + 1); drawDD(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { act = Math.max(0, act - 1); drawDD(); e.preventDefault(); }
+  else if (e.key === "Enter") { choose(act); }
+  else if (e.key === "Escape") { dd.style.display = "none"; }
+});
+$("period").addEventListener("change", render);
+
+/* ---------- Obliczenia ---------- */
+const returns = p => p.slice(1).map((v, i) => v / p[i] - 1);
+const toIndex = r => r.reduce((a, x) => (a.push(a[a.length - 1] * (1 + x)), a), [100]);
+
+function buildSeries() {
+  const years = +$("period").value, need = years * 12 + 1;
+  const tickers = ["SPY", ...picked];
+  let common = DATA.SPY.m.filter(m => tickers.every(t => DATA[t].m.includes(m)));
+  common = common.slice(-need);
+  const pr = {}; tickers.forEach(t => { const mp = new Map(DATA[t].m.map((m, i) => [m, DATA[t].p[i]])); pr[t] = common.map(m => mp.get(m)); });
+  const rets = picked.map(t => returns(pr[t]));
+  const w = normWeights();
+  const portR = rets[0].map((_, i) => rets.reduce((s, r, j) => s + w[j] * r[i], 0));
+  const out = { months: common, PORT: toIndex(portR), SPY: toIndex(returns(pr.SPY)), pr, w, tickers: [...picked] };
+  picked.forEach(t => out[t] = toIndex(returns(pr[t])));
+  return out;
+}
+function stats(idx) {
+  const r = idx.slice(1).map((v, i) => v / idx[i] - 1), years = r.length / 12;
+  const mean = r.reduce((a, b) => a + b, 0) / r.length;
+  const sd = Math.sqrt(r.reduce((a, b) => a + (b - mean) ** 2, 0) / (r.length - 1)), vol = sd * Math.sqrt(12);
+  let peak = idx[0], mdd = 0; idx.forEach(v => { peak = Math.max(peak, v); mdd = Math.min(mdd, v / peak - 1); });
+  const total = idx[idx.length - 1] / idx[0] - 1;
+  return { total, cagr: Math.pow(1 + total, 1 / years) - 1, vol, mdd, sharpe: (mean * 12) / vol };
+}
+const pct = x => (x * 100).toFixed(1).replace(".", ",") + "%";
+const num = x => x.toFixed(2).replace(".", ",");
+
+function renderTable(S) {
+  const keys = ["PORT", "SPY", ...picked];
+  const st = Object.fromEntries(keys.map(k => [k, stats(S[k])]));
+  const best = (f, hi) => keys.reduce((b, k) => (hi ? st[k][f] > st[b][f] : st[k][f] < st[b][f]) ? k : b, keys[0]);
+  const b = { total: best("total", true), cagr: best("cagr", true), vol: best("vol", false), mdd: best("mdd", true), sharpe: best("sharpe", true) };
+  const cell = (k, f, fmt) => `<td class="${b[f] === k ? "best" : ""}">${fmt(st[k][f])}</td>`;
+  let h = "<tr><th>Instrument</th><th>Zwrot całk.</th><th>Zwrot roczny</th><th>Zmienność</th><th>Maks. spadek</th><th>Sharpe</th></tr>";
+  keys.forEach(k => { h += `<tr><td><span class="dot" style="background:${colorOf(k)}"></span> ${esc(label(k))}</td>` + cell(k,"total",pct) + cell(k,"cagr",pct) + cell(k,"vol",pct) + cell(k,"mdd",pct) + cell(k,"sharpe",num) + "</tr>"; });
+  $("stats").innerHTML = h;
+}
+
+/* ---------- Wykres ---------- */
+const canvas = $("chart"), ctx = canvas.getContext("2d");
+let cur = null, hoverI = -1;
+const PADL = 48, PADR = 12, PADT = 12, PADB = 28;
+function drawChart() {
+  if (!cur) return;
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, N = cur.months.length;
+  canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const showStocks = picked.length <= 8, keys = ["SPY", ...(showStocks ? picked : []), "PORT"];
+  const all = keys.flatMap(k => cur[k]);
+  const raw = (Math.max(...all) - Math.min(...all)) / 6, pw10 = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / pw10;
+  const step = pw10 * (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10);
+  const lo = Math.floor(Math.min(...all) / step) * step, hi = Math.ceil(Math.max(...all) / step) * step;
+  const pw = W - PADL - PADR, ph = H - PADT - PADB;
+  const x = i => PADL + pw * i / (N - 1), y = v => PADT + ph * (1 - (v - lo) / (hi - lo));
+  ctx.font = "12px system-ui"; ctx.fillStyle = "#5b6675"; ctx.strokeStyle = "#e2e6ec"; ctx.lineWidth = 1;
+  for (let v = lo; v <= hi + 1e-9; v += step) { ctx.beginPath(); ctx.moveTo(PADL, y(v)); ctx.lineTo(W - PADR, y(v)); ctx.stroke(); ctx.textAlign = "right"; ctx.fillText(Math.round(v), PADL - 6, y(v) + 4); }
+  ctx.textAlign = "center";
+  const short_ = N <= 26, every = Math.ceil(N / 7);
+  cur.months.forEach((m, i) => { if (short_ ? i % every === 0 : m.endsWith("-01")) ctx.fillText(short_ ? m : m.slice(0, 4), x(i), H - 8); });
+  keys.forEach(k => {
+    ctx.beginPath(); ctx.strokeStyle = colorOf(k); ctx.lineWidth = k === "PORT" ? 3 : k === "SPY" ? 2 : 1.2; ctx.globalAlpha = (k === "PORT" || k === "SPY") ? 1 : 0.55;
+    cur[k].forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))); ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+  if (hoverI >= 0) {
+    ctx.strokeStyle = "#9aa3b0"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x(hoverI), PADT); ctx.lineTo(x(hoverI), PADT + ph); ctx.stroke();
+    const rows = ["PORT", "SPY", ...(showStocks ? picked : [])], bw = 170, bh = 26 + rows.length * 18;
+    let bx = x(hoverI) + 12; if (bx + bw > W - PADR) bx = x(hoverI) - bw - 12;
+    ctx.fillStyle = "rgba(255,255,255,.96)"; ctx.strokeStyle = "#e2e6ec"; ctx.fillRect(bx, PADT + 4, bw, bh); ctx.strokeRect(bx, PADT + 4, bw, bh);
+    ctx.fillStyle = "#1c2430"; ctx.font = "600 12px system-ui"; ctx.textAlign = "left"; ctx.fillText(cur.months[hoverI], bx + 8, PADT + 20); ctx.font = "12px system-ui";
+    rows.forEach((k, j) => { ctx.fillStyle = colorOf(k); ctx.fillRect(bx + 8, PADT + 30 + j * 18, 8, 8); ctx.fillStyle = "#1c2430"; ctx.fillText(short(k) + ": " + num(cur[k][hoverI]), bx + 22, PADT + 38 + j * 18); });
+  }
+}
+canvas.addEventListener("mousemove", e => {
+  const r = canvas.getBoundingClientRect(), N = cur.months.length, pw = r.width - PADL - PADR;
+  hoverI = Math.max(0, Math.min(N - 1, Math.round((e.clientX - r.left - PADL) / pw * (N - 1)))); drawChart();
+});
+canvas.addEventListener("mouseleave", () => { hoverI = -1; drawChart(); });
+window.addEventListener("resize", drawChart);
+
+function render() {
+  cur = buildSeries();
+  const m = cur.months;
+  $("range").textContent = "Okres: " + m[0] + " do " + m[m.length - 1] + " (" + (m.length - 1) + " mies.).";
+  $("charttitle").textContent = "Wzrost 100 USD zainwestowanych w " + m[0];
+  renderTable(cur); drawChart();
+}
+/* ---------- Eksport do Excela (.xlsx zbudowany ręcznie, bez bibliotek) ---------- */
+const CRC_TABLE = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t.push(c >>> 0); } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+
+function makeZip(files) {                       // pliki bez kompresji (metoda "store") – Excel to akceptuje
+  const enc = new TextEncoder(), chunks = [], central = []; let offset = 0;
+  files.forEach(f => {
+    const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, 0, true); lh.setUint16(12, 0x21, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(lh.buffer), name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint16(10, 0, true); ch.setUint16(12, 0, true); ch.setUint16(14, 0x21, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + data.length;
+  });
+  const csize = central.reduce((s, c) => s + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+const xe = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const colName = i => { let s = ""; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
+// style: 0 zwykły, 1 pogrubiony, 2 procent, 3 liczba 0,00, 4 procent w żółtej komórce (do edycji)
+// komórka: tekst/liczba albo { v: wartość, s: styl, f: "formuła bez znaku =" } – v to wartość zapamiętana (Excel i tak przelicza po otwarciu)
+function sheetXml(rows, widths) {
+  const body = rows.map((row, r) => {
+    const cells = (row || []).map((c, ci) => {
+      if (c === null || c === undefined || c === "") return "";
+      const cell = typeof c === "object" ? c : { v: c, s: 0 }, ref = colName(ci) + (r + 1), st = cell.s || 0;
+      if (cell.f) return `<c r="${ref}" s="${st}"><f>${xe(cell.f)}</f><v>${cell.v}</v></c>`;
+      return typeof cell.v === "number"
+        ? `<c r="${ref}" s="${st}"><v>${cell.v}</v></c>`
+        : `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${xe(cell.v)}</t></is></c>`;
+    }).join("");
+    return `<row r="${r + 1}">${cells}</row>`;
+  }).join("");
+  const cols = widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0">${rows.__freeze ? `<pane ySplit="${rows.__freeze}" topLeftCell="A${rows.__freeze + 1}" activePane="bottomLeft" state="frozen"/>` : ""}</sheetView></sheetViews><cols>${cols}</cols><sheetData>${body}</sheetData></worksheet>`;
+}
+
+function buildXlsx() {
+  const S = cur, B = v => ({ v, s: 1 }), N = v => ({ v, s: 3 });
+  const F = (f, v, s) => ({ f, v: isFinite(v) ? v : 0, s });
+  const keys = ["PORT", "SPY", ...S.tickers], pk = ["SPY", ...S.tickers];
+  const m = S.months, n = S.tickers.length, last = m.length + 1;      // ostatni wiersz danych w arkuszach (wiersz 1 = nagłówek)
+  const col = k => colName(1 + keys.indexOf(k));                       // kolumna instrumentu w arkuszach Wzrost/Zwroty/Spadki: B, C, D…
+  const pcol = t => colName(1 + pk.indexOf(t));                        // kolumna w arkuszu Ceny
+  const lastTick = colName(2 + n);                                     // ostatnia kolumna spółki w arkuszu Zwroty
+  const G = "'Wzrost 100 USD'";
+  const rets = {}, dds = {};
+  keys.forEach(k => { const x = S[k]; rets[k] = x.slice(1).map((v, i) => v / x[i] - 1); let top = x[0]; dds[k] = x.map(v => (top = Math.max(top, v), v / top - 1)); });
+
+  // arkusz 1: podsumowanie (wagi = żółte komórki C8…, wyniki = formuły)
+  const sum = [
+    [B("Dashboard portfela akcji")],
+    ["Okres", `${m[0]} do ${m[m.length - 1]} (${m.length - 1} mies.)`],
+    ["Źródło danych", "Alpha Vantage – miesięczne ceny skorygowane o dywidendy i splity (adjusted close)"],
+    ["Uwaga", "Projekt edukacyjny, nie jest poradą inwestycyjną. Wyniki z przeszłości nie gwarantują przyszłych."],
+    [B("Wskazówka"), "Zmień wagi w żółtych komórkach (kolumna C) – portfel i wyniki przeliczą się automatycznie. Suma wag nie musi wynosić 100%."],
+    [B("Skład portfela")],
+    [B("Ticker"), B("Nazwa"), B("Waga")],
+    ...S.tickers.map((t, i) => [t, NAME[t] || "", { v: S.w[i], s: 4 }]),
+    [],
+    [B("Wyniki i ryzyko")],
+    [B("Instrument"), B("Zwrot całkowity"), B("Zwrot roczny (CAGR)"), B("Zmienność roczna"), B("Maks. spadek"), B("Sharpe")],
+    ...keys.map((k, ki) => {
+      const st = stats(S[k]), c = col(k), r = 11 + n + ki, rg = `Zwroty!${c}3:${c}${last}`;
+      return [label(k),
+        F(`${G}!${c}${last}/${G}!${c}2-1`, st.total, 2),
+        F(`(1+B${r})^(12/COUNT(${rg}))-1`, st.cagr, 2),
+        F(`STDEV(${rg})*SQRT(12)`, st.vol, 2),
+        F(`MIN(Spadki!${c}2:${c}${last})`, st.mdd, 2),
+        F(`AVERAGE(${rg})*12/D${r}`, st.sharpe, 3)];
+    }),
+    [],
+    [B("Opis metryk i formuł")],
+    ["Zwrot całkowity", "Wartość końcowa / początkowa − 1 (arkusz Wzrost 100 USD)."],
+    ["Zwrot roczny (CAGR)", "(1 + zwrot całkowity)^(12 / liczba miesięcy) − 1."],
+    ["Zmienność roczna", "Odchylenie standardowe miesięcznych zwrotów × √12 – miara ryzyka."],
+    ["Maks. spadek", "Najmniejsza wartość z arkusza Spadki (spadek od dotychczasowego szczytu)."],
+    ["Sharpe", "Średni miesięczny zwrot × 12 / zmienność (stopa wolna od ryzyka = 0)."],
+    ["Zwrot portfela", "Średnia ważona zwrotów spółek (suma iloczynów wag i zwrotów / suma wag), co miesiąc wyrównywana do wag."]
+  ];
+
+  // arkusz 2: wzrost 100 USD (wartość = poprzednia × (1 + zwrot))
+  const growth = [[B("Miesiąc"), ...keys.map(k => B(label(k)))], [m[0], ...keys.map(() => N(100))]];
+  for (let i = 1; i < m.length; i++) { const r = i + 2; growth.push([m[i], ...keys.map(k => F(`${col(k)}${r - 1}*(1+Zwroty!${col(k)}${r})`, S[k][i], 3))]); }
+  growth.__freeze = 1;
+
+  // arkusz 3: zwroty miesięczne (wiersz 2 = wagi z Podsumowania, portfel = SUMA.ILOCZYNÓW wag i zwrotów / suma wag)
+  const returnsSheet = [
+    [B("Miesiąc"), ...keys.map(k => B(label(k)))],
+    ["Waga (z arkusza Podsumowanie)", "", "", ...S.tickers.map((t, j) => F(`Podsumowanie!$C$${8 + j}`, S.w[j], 2))]
+  ];
+  for (let i = 1; i < m.length; i++) {
+    const r = i + 2, w = `$D$2:$${lastTick}$2`;
+    returnsSheet.push([m[i],
+      F(`SUMPRODUCT(${w},D${r}:${lastTick}${r})/SUM(${w})`, rets.PORT[i - 1], 2),
+      F(`Ceny!B${r}/Ceny!B${r - 1}-1`, rets.SPY[i - 1], 2),
+      ...S.tickers.map(t => F(`Ceny!${pcol(t)}${r}/Ceny!${pcol(t)}${r - 1}-1`, rets[t][i - 1], 2))]);
+  }
+  returnsSheet.__freeze = 2;
+
+  // arkusz 4: spadki od szczytu
+  const dd = [[B("Miesiąc"), ...keys.map(k => B(label(k)))]];
+  m.forEach((mm, i) => { const r = i + 2; dd.push([mm, ...keys.map(k => F(`${G}!${col(k)}${r}/MAX(${G}!${col(k)}$2:${col(k)}${r})-1`, dds[k][i], 2))]); });
+  dd.__freeze = 1;
+
+  // arkusz 5: ceny (adjusted close) – dane wejściowe
+  const prices = [[B("Miesiąc"), ...pk.map(k => B(k + " (adjusted close, USD)"))], ...m.map((mm, i) => [mm, ...pk.map(k => N(S.pr[k][i]))])];
+  prices.__freeze = 1;
+
+  const ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const hdr = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const names = ["Podsumowanie", "Wzrost 100 USD", "Zwroty", "Spadki", "Ceny"];
+  const wsType = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+  const wide = [12, ...keys.map(() => 26)];
+  const files = [
+    { name: "[Content_Types].xml", text: hdr + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${names.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${wsType}"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+    { name: "_rels/.rels", text: hdr + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: "xl/workbook.xml", text: hdr + `<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets>${names.map((nm, i) => `<sheet name="${nm}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>` },
+    { name: "xl/_rels/workbook.xml.rels", text: hdr + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rel}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${names.length + 1}" Type="${rel}/styles" Target="styles.xml"/></Relationships>` },
+    { name: "xl/styles.xml", text: hdr + `<styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" fontId="0" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/></cellXfs></styleSheet>` },
+    { name: "xl/worksheets/sheet1.xml", text: sheetXml(sum, [34, 28, 22, 20, 16, 10]) },
+    { name: "xl/worksheets/sheet2.xml", text: sheetXml(growth, wide) },
+    { name: "xl/worksheets/sheet3.xml", text: sheetXml(returnsSheet, [30, ...keys.map(() => 26)]) },
+    { name: "xl/worksheets/sheet4.xml", text: sheetXml(dd, wide) },
+    { name: "xl/worksheets/sheet5.xml", text: sheetXml(prices, [12, ...pk.map(() => 26)]) }
+  ];
+  return makeZip(files);
+}
+
+$("xlsx").onclick = () => {
+  const d = new Date(), stamp = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(buildXlsx()); a.download = "portfel_" + stamp + ".xlsx";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  setStatus("Zapisano plik " + a.download + " (sprawdź folder Pobrane).");
+};
+
+renderChips(); render();
+</script>
+</body>
+</html>
